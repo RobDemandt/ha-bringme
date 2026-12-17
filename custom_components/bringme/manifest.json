@@ -1,0 +1,11 @@
+{
+  "domain": "bringme",
+  "name": "Bringme",
+  "codeowners": ["@RobDemandt"],
+  "config_flow": true,
+  "documentation": "https://github.com/RobDemandt/ha-bringme",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/RobDemandt/ha-bringme/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

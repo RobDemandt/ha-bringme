@@ -1,0 +1,78 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect your Bringme account",
+        "description": "Enter the email address associated with your Bringme account. Bringme will send you a 6-digit verification code.",
+        "data": {
+          "email": "Email address"
+        }
+      },
+      "verify": {
+        "title": "Enter verification code",
+        "description": "Enter the 6-digit code Bringme emailed to {email}.",
+        "data": {
+          "code": "6-digit code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Bringme",
+        "description": "Your Bringme session for {email} has expired. Submit to request a new 6-digit verification code by email."
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to Bringme. Please try again later.",
+      "invalid_email": "Bringme rejected this email address. Check that it matches your Bringme account.",
+      "invalid_code": "Invalid or expired verification code.",
+      "unknown": "Unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This Bringme account is already configured.",
+      "reauth_successful": "Re-authentication was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bringme options",
+        "data": {
+          "scan_interval": "Polling interval (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "parcel_waiting": {
+        "name": "Parcel waiting"
+      }
+    },
+    "sensor": {
+      "waiting_parcels": {
+        "name": "Waiting parcels"
+      },
+      "latest_parcel": {
+        "name": "Latest waiting parcel"
+      },
+      "outgoing_parcels": {
+        "name": "Outgoing parcels"
+      },
+      "pickup_code": {
+        "name": "Pickup code"
+      },
+      "last_update": {
+        "name": "Last update"
+      }
+    },
+    "image": {
+      "pickup_qr_code": {
+        "name": "Pickup QR code"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh"
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Koppel je Bringme-account",
+        "description": "Vul het e-mailadres van je Bringme-account in. Bringme stuurt een 6-cijferige verificatiecode per e-mail.",
+        "data": {
+          "email": "E-mailadres"
+        }
+      },
+      "verify": {
+        "title": "Verificatiecode invoeren",
+        "description": "Vul de 6-cijferige code in die Bringme naar {email} heeft gestuurd.",
+        "data": {
+          "code": "6-cijferige code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Bringme opnieuw verifiëren",
+        "description": "Je Bringme-sessie voor {email} is verlopen. Bevestig om een nieuwe 6-cijferige verificatiecode per e-mail aan te vragen."
+      }
+    },
+    "error": {
+      "cannot_connect": "Kan geen verbinding maken met Bringme. Probeer het later opnieuw.",
+      "invalid_email": "Bringme heeft dit e-mailadres geweigerd. Controleer of het overeenkomt met je Bringme-account.",
+      "invalid_code": "Ongeldige of verlopen verificatiecode.",
+      "unknown": "Er is een onverwachte fout opgetreden."
+    },
+    "abort": {
+      "already_configured": "Dit Bringme-account is al geconfigureerd.",
+      "reauth_successful": "Opnieuw verifiëren geslaagd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bringme-opties",
+        "data": {
+          "scan_interval": "Poll-interval (seconden)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "parcel_waiting": {
+        "name": "Pakket wachtend"
+      }
+    },
+    "sensor": {
+      "waiting_parcels": {
+        "name": "Wachtende pakketten"
+      },
+      "latest_parcel": {
+        "name": "Laatste wachtende pakket"
+      },
+      "outgoing_parcels": {
+        "name": "Uitgaande pakketten"
+      },
+      "pickup_code": {
+        "name": "Afhaalcode"
+      },
+      "last_update": {
+        "name": "Laatste update"
+      }
+    },
+    "image": {
+      "pickup_qr_code": {
+        "name": "Afhaal-QR-code"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Verversen"
+      }
+    }
+  }
+}
