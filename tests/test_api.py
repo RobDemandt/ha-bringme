@@ -2,13 +2,34 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+from pathlib import Path
+import sys
+import types
 
-from custom_components.bringme.api import (
-    extract_livewire_page,
-    parse_deliveries_snapshot,
-    unwrap_livewire,
-)
+
+def _load_api_module():
+    """Load bringme.api directly without importing homeassistant in __init__.py."""
+    base = Path(__file__).resolve().parent.parent / "custom_components" / "bringme"
+    pkg_name = "custom_components.bringme"
+    if "custom_components" not in sys.modules:
+        sys.modules["custom_components"] = types.ModuleType("custom_components")
+    if pkg_name not in sys.modules:
+        sys.modules[pkg_name] = types.ModuleType(pkg_name)
+
+    for mod_name in ("const", "api"):
+        full_name = f"{pkg_name}.{mod_name}"
+        if full_name not in sys.modules:
+            spec = importlib.util.spec_from_file_location(full_name, base / f"{mod_name}.py")
+            assert spec is not None and spec.loader is not None
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[full_name] = mod
+            spec.loader.exec_module(mod)
+    return sys.modules[f"{pkg_name}.api"]
+
+
+api = _load_api_module()
 
 
 def test_unwrap_livewire_nested_arrays() -> None:
@@ -17,7 +38,10 @@ def test_unwrap_livewire_nested_arrays() -> None:
         {
             "items": [
                 [
-                    [{"id": "parcel-1", "state": [{"status": "ReadyForPickup"}, {"s": "arr"}]}, {"s": "arr"}],
+                    [
+                        {"id": "parcel-1", "state": [{"status": "ReadyForPickup"}, {"s": "arr"}]},
+                        {"s": "arr"},
+                    ],
                 ],
                 {"s": "arr"},
             ],
@@ -25,7 +49,7 @@ def test_unwrap_livewire_nested_arrays() -> None:
         },
         {"s": "arr"},
     ]
-    unwrapped = unwrap_livewire(payload)
+    unwrapped = api.unwrap_livewire(payload)
     assert unwrapped == {
         "items": [{"id": "parcel-1", "state": {"status": "ReadyForPickup"}}],
         "nextCursor": None,
@@ -77,7 +101,7 @@ def test_parse_deliveries_snapshot() -> None:
         "inactive": [{"items": None, "nextCursor": None}, {"s": "arr"}],
     }
 
-    active, inactive = parse_deliveries_snapshot(snapshot_data)
+    active, inactive = api.parse_deliveries_snapshot(snapshot_data)
     assert len(active) == 1
     assert len(inactive) == 0
 
@@ -103,7 +127,7 @@ def test_extract_livewire_page() -> None:
       </body>
     </html>
     """
-    page = extract_livewire_page(sample_html)
+    page = api.extract_livewire_page(sample_html)
     assert page.csrf_token == "test-csrf-token"
     assert page.update_uri == "https://app.bringme.com/livewire-abc123/update"
     assert "bringme.deliveries" in page.components
