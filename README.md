@@ -1,5 +1,9 @@
 # Bringme for Home Assistant
 
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Validate](https://github.com/RobDemandt/ha-bringme/actions/workflows/validate.yml/badge.svg)](https://github.com/RobDemandt/ha-bringme/actions/workflows/validate.yml)
+[![Donate via PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?business=BZZYWAA958PNE&no_recurring=1&item_name=Home+Assistant+Bringme+Integration+Work&currency_code=EUR)
+
 A custom Home Assistant integration for **Bringme Box** smart parcel lockers (`app.bringme.com`). Track when parcels are deposited in your building's Bringme Box, see who delivered them and when, and automate notifications when a parcel arrives or is picked up — without relying on email scraping.
 
 ## Features
@@ -51,6 +55,12 @@ action:
       title: "Parcel in Bringme Box"
       message: "{{ trigger.event.data.carrier or 'A parcel' }} was delivered to {{ trigger.event.data.box_name or 'your Bringme Box' }}."
 ```
+
+## Support
+
+If you find this integration helpful and would like to support its development, donations via PayPal are greatly appreciated:
+
+[![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/donate/?business=BZZYWAA958PNE&no_recurring=1&item_name=Home+Assistant+Bringme+Integration+Work&currency_code=EUR)
 
 ## Disclaimer
 
