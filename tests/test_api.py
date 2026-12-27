@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from http.cookies import SimpleCookie
 import importlib.util
 import json
 from pathlib import Path
 import sys
 import types
+
+import aiohttp
+from yarl import URL
 
 
 def _load_api_module():
@@ -132,3 +136,18 @@ def test_extract_livewire_page() -> None:
     assert page.update_uri == "https://app.bringme.com/livewire-abc123/update"
     assert "bringme.deliveries" in page.components
     assert page.components["bringme.deliveries"][1] == "eyJ0ZXN0IjoxfQ=="
+
+
+async def test_refreshed_cookies_replace_restored_ones() -> None:
+    """Verify a cookie Bringme refreshes wins over the one restored from the config entry."""
+    async with aiohttp.ClientSession() as session:
+        client = api.BringmeClient(session, cookies={"app_session": "stored", "other": "kept"})
+        assert client.export_cookies() == {"app_session": "stored", "other": "kept"}
+
+        response_cookies: SimpleCookie = SimpleCookie()
+        response_cookies["app_session"] = "refreshed"
+        response_cookies["app_session"]["domain"] = ".bringme.com"
+        response_cookies["app_session"]["path"] = "/"
+        session.cookie_jar.update_cookies(response_cookies, URL("https://app.bringme.com/login"))
+
+        assert client.export_cookies() == {"app_session": "refreshed", "other": "kept"}

@@ -13,6 +13,7 @@ from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
+    OptionsFlowWithReload,
 )
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
@@ -176,7 +177,7 @@ class BringmeConfigFlow(ConfigFlow, domain=DOMAIN):
         return BringmeOptionsFlow()
 
 
-class BringmeOptionsFlow(OptionsFlow):
+class BringmeOptionsFlow(OptionsFlowWithReload):
     """Options flow for Bringme."""
 
     async def async_step_init(

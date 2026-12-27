@@ -6,6 +6,7 @@ DOMAIN = "bringme"
 
 BASE_URL = "https://app.bringme.com"
 LOGIN_URL = f"{BASE_URL}/login"
+COOKIE_DOMAIN = "bringme.com"
 
 CONF_EMAIL = "email"
 CONF_CODE = "code"

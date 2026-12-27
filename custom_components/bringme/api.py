@@ -6,6 +6,7 @@ import base64
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import html
+from http.cookies import SimpleCookie
 import json
 import logging
 import re
@@ -16,6 +17,7 @@ import aiohttp
 
 from .const import (
     BASE_URL,
+    COOKIE_DOMAIN,
     LOGIN_URL,
     LW_COMPONENT_DELIVERIES,
     LW_COMPONENT_LOGIN,
@@ -300,8 +302,16 @@ class BringmeClient:
             self.load_cookies(cookies)
 
     def load_cookies(self, cookies: dict[str, str]) -> None:
-        """Seed the aiohttp session cookie jar with persisted Bringme cookies."""
-        self._session.cookie_jar.update_cookies(cookies, response_url=aiohttp.client.URL(BASE_URL))
+        """Seed the aiohttp session cookie jar with persisted Bringme cookies.
+
+        Bringme sets its cookies on the parent domain. Seed them there too: cookies stored
+        for app.bringme.com would take precedence over every refreshed one.
+        """
+        seeded: SimpleCookie = SimpleCookie()
+        for name, value in cookies.items():
+            seeded[name] = value
+            seeded[name]["domain"] = COOKIE_DOMAIN
+        self._session.cookie_jar.update_cookies(seeded, response_url=aiohttp.client.URL(BASE_URL))
 
     def export_cookies(self) -> dict[str, str]:
         """Export current cookies for app.bringme.com so they can be persisted."""
