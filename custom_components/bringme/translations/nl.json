@@ -57,21 +57,29 @@
       "outgoing_parcels": {
         "name": "Uitgaande pakketten"
       },
-      "pickup_code": {
-        "name": "Afhaalcode"
-      },
       "last_update": {
         "name": "Laatste update"
-      }
-    },
-    "image": {
-      "pickup_qr_code": {
-        "name": "Afhaal-QR-code"
       }
     },
     "button": {
       "refresh": {
         "name": "Verversen"
+      }
+    }
+  },
+  "services": {
+    "get_pickup_code": {
+      "name": "Afhaalcode ophalen",
+      "description": "Geeft je persoonlijke Bringme Box-afhaalcode, QR-code (base64 PNG en data-URI) en afhaalcodes van wachtende pakketten terug. Alleen voor beheerders.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bringme-account",
+          "description": "Optioneel Bringme config entry ID. Wordt automatisch gekozen als er één account is geconfigureerd."
+        },
+        "refresh": {
+          "name": "Opnieuw ophalen",
+          "description": "Haal een nieuwe QR-code en afhaalcode op bij Bringme in plaats van de gecachete waarde."
+        }
       }
     }
   }

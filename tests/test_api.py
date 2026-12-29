@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ast
+import base64
 from http.cookies import SimpleCookie
 import importlib.util
 import json
 from pathlib import Path
 import sys
 import types
+from unittest.mock import AsyncMock
 
 import aiohttp
 from yarl import URL
@@ -151,3 +154,125 @@ async def test_refreshed_cookies_replace_restored_ones() -> None:
         session.cookie_jar.update_cookies(response_cookies, URL("https://app.bringme.com/login"))
 
         assert client.export_cookies() == {"app_session": "refreshed", "other": "kept"}
+
+
+def test_delivery_as_dict_excludes_pickup_codes() -> None:
+    """Verify pickup_code and manual_pickup_code stay out of serialized dicts."""
+    delivery = api.BringmeDelivery(
+        id="parcel-1",
+        box_name="Example Apartments",
+        carrier="DHL",
+        status="ReadyForPickup",
+        is_active=True,
+        is_completed=False,
+        user_role="Receiver",
+        last_event_time="2026-12-17T17:34:50+00:00",
+        pickup_code="SECRET-123",
+        manual_pickup_code="654321",
+    )
+    assert delivery.pickup_code == "SECRET-123"
+    assert delivery.manual_pickup_code == "654321"
+
+    serialized = delivery.as_dict()
+    assert "pickup_code" not in serialized
+    assert "manual_pickup_code" not in serialized
+    assert serialized["carrier"] == "DHL"
+
+
+async def test_get_pickup_qr_caches_and_refreshes() -> None:
+    """Verify async_get_pickup_qr fetches on demand, caches, and supports force_refresh."""
+    png_v1 = b"\x89PNG\r\n\x1a\nfirst"
+    png_v2 = b"\x89PNG\r\n\x1a\nsecond"
+
+    async with aiohttp.ClientSession() as session:
+        client = api.BringmeClient(session, organisation_id="00000000-0000-0000-0000-000000000001")
+        page = api._LivewirePage(
+            csrf_token="csrf",
+            update_uri="https://app.bringme.com/livewire/update",
+            components={"bringme.bringme-qr-code-component": ('{"data":{}}', None)},
+        )
+        client._async_bootstrap_page = AsyncMock(return_value=page)
+        client._lw_update = AsyncMock(
+            side_effect=[
+                {
+                    "snapshot": json.dumps(
+                        {
+                            "data": {
+                                "shortQrCode": "111222",
+                                "imageQrCode": "data:image/png;base64,"
+                                + base64.b64encode(png_v1).decode("ascii"),
+                            }
+                        }
+                    )
+                },
+                {
+                    "snapshot": json.dumps(
+                        {
+                            "data": {
+                                "shortQrCode": "333444",
+                                "imageQrCode": "data:image/png;base64,"
+                                + base64.b64encode(png_v2).decode("ascii"),
+                            }
+                        }
+                    )
+                },
+            ]
+        )
+
+        # First call fetches from Bringme
+        assert client.has_qr_code is False
+        code, png = await client.async_get_pickup_qr()
+        assert code == "111222"
+        assert png == png_v1
+        assert client.has_qr_code is True
+        assert client._lw_update.await_count == 1
+
+        # Second call returns cached value without hitting the network
+        code_cached, png_cached = await client.async_get_pickup_qr()
+        assert code_cached == "111222"
+        assert png_cached == png_v1
+        assert client._lw_update.await_count == 1
+
+        # force_refresh=True fetches fresh values
+        code_fresh, png_fresh = await client.async_get_pickup_qr(force_refresh=True)
+        assert code_fresh == "333444"
+        assert png_fresh == png_v2
+        assert client._lw_update.await_count == 2
+
+
+def test_diagnostics_redacts_personal_fields() -> None:
+    """Verify diagnostics TO_REDACT includes all personal and secret keys."""
+    diag_path = (
+        Path(__file__).resolve().parent.parent
+        / "custom_components"
+        / "bringme"
+        / "diagnostics.py"
+    )
+    tree = ast.parse(diag_path.read_text(encoding="utf-8"))
+    to_redact: set[str] | None = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "TO_REDACT":
+                    to_redact = ast.literal_eval(node.value)
+                    break
+
+    assert to_redact is not None
+    expected = {
+        "box_name",
+        "carrier",
+        "compartment_id",
+        "cookies",
+        "description",
+        "email",
+        "id",
+        "manual_pickup_code",
+        "organisation_id",
+        "pickup_code",
+        "pickup_point",
+        "process_id",
+        "reference",
+        "short_qr_code",
+    }
+    assert expected.issubset(to_redact)
+

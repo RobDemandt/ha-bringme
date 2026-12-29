@@ -10,16 +10,20 @@ from homeassistant.core import HomeAssistant
 from . import BringmeConfigEntry
 
 TO_REDACT = {
+    "box_name",
+    "carrier",
+    "compartment_id",
     "cookies",
+    "description",
     "email",
+    "id",
+    "manual_pickup_code",
     "organisation_id",
     "pickup_code",
-    "manual_pickup_code",
-    "short_qr_code",
-    "compartment_id",
+    "pickup_point",
     "process_id",
-    "id",
     "reference",
+    "short_qr_code",
 }
 
 
@@ -38,7 +42,7 @@ async def async_get_config_entry_diagnostics(
             "waiting_count": len(data.waiting_parcels) if data else 0,
             "outgoing_count": len(data.outgoing_parcels) if data else 0,
             "inactive_count": len(data.inactive) if data else 0,
-            "has_qr_code": bool(data and data.qr_code_png),
+            "has_qr_code": coordinator.client.has_qr_code,
             "active_parcels": [
                 async_redact_data(d.as_dict(), TO_REDACT)
                 for d in (data.active if data else [])

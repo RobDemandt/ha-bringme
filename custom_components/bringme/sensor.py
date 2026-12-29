@@ -31,7 +31,6 @@ async def async_setup_entry(
             BringmeWaitingParcelsSensor(coordinator),
             BringmeLatestParcelSensor(coordinator),
             BringmeOutgoingParcelsSensor(coordinator),
-            BringmeShortCodeSensor(coordinator),
             BringmeLastUpdateSensor(coordinator),
         ]
     )
@@ -135,25 +134,6 @@ class BringmeOutgoingParcelsSensor(BringmeEntity, SensorEntity):
         return {
             "parcels": [d.as_dict() for d in self.coordinator.data.outgoing_parcels],
         }
-
-
-class BringmeShortCodeSensor(BringmeEntity, SensorEntity):
-    """Personal short pickup code for the Bringme Box."""
-
-    _attr_translation_key = "pickup_code"
-    _attr_icon = "mdi:dialpad"
-    _attr_entity_registry_enabled_default = False
-
-    def __init__(self, coordinator: BringmeCoordinator) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator, "pickup_code")
-
-    @property
-    def native_value(self) -> str | None:
-        """Return the personal short QR/pickup code."""
-        if not self.coordinator.data:
-            return None
-        return self.coordinator.data.short_qr_code
 
 
 class BringmeLastUpdateSensor(BringmeEntity, SensorEntity):

@@ -1,0 +1,12 @@
+get_pickup_code:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: bringme
+    refresh:
+      required: false
+      default: false
+      selector:
+        boolean: {}

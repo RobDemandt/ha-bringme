@@ -102,7 +102,7 @@ class BringmeConfigFlow(ConfigFlow, domain=DOMAIN):
                 # Best-effort initial fetch to discover the Bringme Box name
                 box_name: str | None = None
                 try:
-                    data = await client.async_fetch_data(fetch_qr=False)
+                    data = await client.async_fetch_data()
                     box_name = data.box_name
                 except Exception:  # noqa: BLE001
                     pass

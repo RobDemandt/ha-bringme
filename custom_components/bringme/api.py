@@ -94,7 +94,7 @@ class BringmeDelivery:
         )
 
     def as_dict(self) -> dict[str, Any]:
-        """Serialize delivery for sensor attributes and events."""
+        """Serialize non-sensitive delivery details for sensor attributes and events."""
         return {
             "id": self.id,
             "box_name": self.box_name,
@@ -106,8 +106,6 @@ class BringmeDelivery:
             "last_event_time": self.last_event_time,
             "description": self.description,
             "reference": self.reference,
-            "pickup_code": self.pickup_code,
-            "manual_pickup_code": self.manual_pickup_code,
             "pickup_point": self.pickup_point,
             "compartment_id": self.compartment_id,
             "warning_status": self.warning_status,
@@ -123,8 +121,6 @@ class BringmeData:
     box_name: str | None
     active: list[BringmeDelivery] = field(default_factory=list)
     inactive: list[BringmeDelivery] = field(default_factory=list)
-    qr_code_png: bytes | None = None
-    short_qr_code: str | None = None
     last_updated: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     @property
@@ -300,6 +296,11 @@ class BringmeClient:
 
         if cookies:
             self.load_cookies(cookies)
+
+    @property
+    def has_qr_code(self) -> bool:
+        """Return True if a personal QR code is currently cached in memory."""
+        return self._qr_code_png is not None
 
     def load_cookies(self, cookies: dict[str, str]) -> None:
         """Seed the aiohttp session cookie jar with persisted Bringme cookies.
@@ -490,8 +491,8 @@ class BringmeClient:
         self._update_uri = page.update_uri
         return page
 
-    async def async_fetch_data(self, fetch_qr: bool = False) -> BringmeData:
-        """Fetch current active & inactive deliveries (and optionally pickup QR code)."""
+    async def async_fetch_data(self) -> BringmeData:
+        """Fetch current active & inactive deliveries."""
         if not self.organisation_id:
             raise BringmeAuthError("No Bringme organisation ID configured")
 
@@ -527,10 +528,6 @@ class BringmeClient:
                     calls=[{"method": "refreshDeliveries", "params": [], "metadata": {}}],
                 )
 
-            # Optionally fetch personal pickup QR code while we have a fresh page
-            if (fetch_qr or self._qr_code_png is None) and LW_COMPONENT_QR_CODE in page.components:
-                await self._async_fetch_qr_code(page.components[LW_COMPONENT_QR_CODE][0])
-
         new_snap_str = res_comp.get("snapshot")
         if not new_snap_str:
             raise BringmeConnectionError("Bringme deliveries update returned no snapshot")
@@ -549,25 +546,37 @@ class BringmeClient:
             box_name=self._box_name,
             active=active,
             inactive=inactive,
-            qr_code_png=self._qr_code_png,
-            short_qr_code=self._short_qr_code,
             last_updated=datetime.now(timezone.utc),
         )
 
+    async def async_get_pickup_qr(
+        self, force_refresh: bool = False
+    ) -> tuple[str | None, bytes | None]:
+        """Return personal (short_qr_code, qr_code_png), fetching on demand."""
+        if not force_refresh and (
+            self._qr_code_png is not None or self._short_qr_code is not None
+        ):
+            return self._short_qr_code, self._qr_code_png
+
+        page = await self._async_bootstrap_page()
+        if LW_COMPONENT_QR_CODE not in page.components:
+            raise BringmeConnectionError(
+                "QR code component not found on Bringme page"
+            )
+        await self._async_fetch_qr_code(page.components[LW_COMPONENT_QR_CODE][0])
+        return self._short_qr_code, self._qr_code_png
+
     async def _async_fetch_qr_code(self, qr_snapshot: str) -> None:
         """Load the user's personal Bringme Box pickup QR code."""
-        try:
-            qr_comp = await self._lw_update(
-                snapshot=qr_snapshot,
-                calls=[{"method": "loadQrCode", "params": [], "metadata": {}}],
-            )
-            qr_data = json.loads(qr_comp.get("snapshot", "{}")).get("data") or {}
-            img_data_uri: str = qr_data.get("imageQrCode") or ""
-            if img_data_uri.startswith("data:image/png;base64,"):
-                b64_part = img_data_uri.split(",", 1)[1]
-                self._qr_code_png = base64.b64decode(b64_part)
-            short_code = qr_data.get("shortQrCode")
-            if short_code:
-                self._short_qr_code = str(short_code)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Could not load Bringme QR code (non-fatal): %s", err)
+        qr_comp = await self._lw_update(
+            snapshot=qr_snapshot,
+            calls=[{"method": "loadQrCode", "params": [], "metadata": {}}],
+        )
+        qr_data = json.loads(qr_comp.get("snapshot", "{}")).get("data") or {}
+        img_data_uri: str = qr_data.get("imageQrCode") or ""
+        if img_data_uri.startswith("data:image/png;base64,"):
+            b64_part = img_data_uri.split(",", 1)[1]
+            self._qr_code_png = base64.b64decode(b64_part)
+        short_code = qr_data.get("shortQrCode")
+        if short_code:
+            self._short_qr_code = str(short_code)

@@ -57,21 +57,29 @@
       "outgoing_parcels": {
         "name": "Outgoing parcels"
       },
-      "pickup_code": {
-        "name": "Pickup code"
-      },
       "last_update": {
         "name": "Last update"
-      }
-    },
-    "image": {
-      "pickup_qr_code": {
-        "name": "Pickup QR code"
       }
     },
     "button": {
       "refresh": {
         "name": "Refresh"
+      }
+    }
+  },
+  "services": {
+    "get_pickup_code": {
+      "name": "Get pickup code",
+      "description": "Returns your personal Bringme Box pickup code, QR code image (base64 PNG and data URI), and pickup codes for waiting parcels. Restricted to administrators.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bringme account",
+          "description": "Optional Bringme config entry ID. Automatically selected when only one account is configured."
+        },
+        "refresh": {
+          "name": "Force refresh",
+          "description": "Fetch a fresh QR code and short code from Bringme instead of using the cached value."
+        }
       }
     }
   }

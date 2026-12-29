@@ -53,6 +53,20 @@ class BringmeCoordinator(DataUpdateCoordinator[BringmeData]):
         self.client = client
         self._known_waiting: dict[str, BringmeDelivery] | None = None
 
+    def persist_cookies(self, box_name: str | None = None) -> None:
+        """Persist rotated session cookies and discovered box name back to the config entry."""
+        new_cookies = self.client.export_cookies()
+        old_cookies = self.config_entry.data.get(CONF_COOKIES) or {}
+        new_box_name = box_name or self.config_entry.data.get(CONF_BOX_NAME)
+        if new_cookies != old_cookies or new_box_name != self.config_entry.data.get(CONF_BOX_NAME):
+            updated_data = {
+                **self.config_entry.data,
+                CONF_COOKIES: new_cookies,
+            }
+            if new_box_name:
+                updated_data[CONF_BOX_NAME] = new_box_name
+            self.hass.config_entries.async_update_entry(self.config_entry, data=updated_data)
+
     async def _async_update_data(self) -> BringmeData:
         """Fetch latest data from Bringme and emit parcel events."""
         try:
@@ -62,18 +76,7 @@ class BringmeCoordinator(DataUpdateCoordinator[BringmeData]):
         except BringmeError as err:
             raise UpdateFailed(str(err)) from err
 
-        # Persist rotated session cookies & discovered box name back to the config entry
-        new_cookies = self.client.export_cookies()
-        old_cookies = self.config_entry.data.get(CONF_COOKIES) or {}
-        new_box_name = data.box_name or self.config_entry.data.get(CONF_BOX_NAME)
-        if new_cookies != old_cookies or new_box_name != self.config_entry.data.get(CONF_BOX_NAME):
-            updated_data = {
-                **self.config_entry.data,
-                CONF_COOKIES: new_cookies,
-            }
-            if new_box_name:
-                updated_data[CONF_BOX_NAME] = new_box_name
-            self.hass.config_entries.async_update_entry(self.config_entry, data=updated_data)
+        self.persist_cookies(box_name=data.box_name)
 
         # Fire events on parcel deposited / picked up (skip initial startup snapshot)
         current_waiting = {d.id: d for d in data.waiting_parcels}

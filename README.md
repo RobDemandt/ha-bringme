@@ -15,9 +15,8 @@ A custom Home Assistant integration for **Bringme Box** smart parcel lockers (`a
   - `Latest waiting parcel` — carrier/label of the most recently deposited parcel.
   - `Outgoing parcels` — active outgoing parcels placed in the box.
   - `Last update` — diagnostic timestamp of the last successful sync.
-  - `Pickup code` *(disabled by default)* — your personal short pickup code.
-- **Image Entity:** `Pickup QR code` *(disabled by default)* — your personal Bringme Box pickup QR code.
 - **Button:** `Refresh` — force an immediate poll.
+- **Admin Action (`bringme.get_pickup_code`):** Returns your personal short pickup code, pickup QR code (`qr_code_base64` and `qr_code_data_uri`), and per-parcel pickup codes as action response data. Restricted to Home Assistant administrators so locker codes are never exposed in entity states, attributes, or events.
 - **Events:**
   - `bringme_parcel_deposited` — fired when a new parcel is deposited in your Bringme Box.
   - `bringme_parcel_picked_up` — fired when a waiting parcel is picked up / cleared.
@@ -42,7 +41,7 @@ A custom Home Assistant integration for **Bringme Box** smart parcel lockers (`a
 
 ## Automation Example
 
-Notify your phone as soon as a parcel is deposited in your Bringme Box:
+Notify your phone as soon as a parcel is deposited in your Bringme Box (optionally fetching your pickup code via the admin-only `bringme.get_pickup_code` action):
 
 ```yaml
 alias: Bringme Parcel Deposited
@@ -50,10 +49,15 @@ trigger:
   - trigger: event
     event_type: bringme_parcel_deposited
 action:
+  - action: bringme.get_pickup_code
+    response_variable: bringme_code
   - action: notify.mobile_app_your_phone
     data:
       title: "Parcel in Bringme Box"
-      message: "{{ trigger.event.data.carrier or 'A parcel' }} was delivered to {{ trigger.event.data.box_name or 'your Bringme Box' }}."
+      message: >-
+        {{ trigger.event.data.carrier or 'A parcel' }} was delivered to
+        {{ trigger.event.data.box_name or 'your Bringme Box' }}.
+        {% if bringme_code.short_code %}Pickup code: {{ bringme_code.short_code }}{% endif %}
 ```
 
 ## Support

@@ -22,6 +22,10 @@ MAX_SCAN_INTERVAL = 3600
 EVENT_PARCEL_DEPOSITED = f"{DOMAIN}_parcel_deposited"
 EVENT_PARCEL_PICKED_UP = f"{DOMAIN}_parcel_picked_up"
 
+SERVICE_GET_PICKUP_CODE = "get_pickup_code"
+ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+ATTR_REFRESH = "refresh"
+
 # Bringme Livewire component names
 LW_COMPONENT_LOGIN = "authentication.user-login"
 LW_COMPONENT_DELIVERIES = "bringme.deliveries"
