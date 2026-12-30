@@ -142,6 +142,24 @@ def test_extract_livewire_page() -> None:
     assert page.components["bringme.deliveries"][1] == "eyJ0ZXN0IjoxfQ=="
 
 
+def test_extract_livewire_page_x_intersect_lazy_load() -> None:
+    """Verify extraction of __lazyLoad param from Livewire x-intersect attribute."""
+    snap = json.dumps({"data": {}, "memo": {"name": "bringme.deliveries", "lazyLoaded": False}})
+    escaped = snap.replace('"', "&quot;")
+    sample_html = f"""
+    <html>
+      <head><meta name="csrf-token" content="test-csrf-token"></head>
+      <body>
+        <script data-update-uri="https://app.bringme.com/livewire-b1115755/update"></script>
+        <div wire:snapshot="{escaped}" x-intersect="$wire.__lazyLoad(&#039;eyJ0ZXN0IjoyfQ==&#039;)"></div>
+      </body>
+    </html>
+    """
+    page = api.extract_livewire_page(sample_html)
+    assert "bringme.deliveries" in page.components
+    assert page.components["bringme.deliveries"][1] == "eyJ0ZXN0IjoyfQ=="
+
+
 async def test_refreshed_cookies_replace_restored_ones() -> None:
     """Verify a cookie Bringme refreshes wins over the one restored from the config entry."""
     async with aiohttp.ClientSession() as session:

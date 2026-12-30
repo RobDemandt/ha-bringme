@@ -37,7 +37,6 @@ _SNAPSHOT_TAG_RE = re.compile(
     r"<[a-zA-Z0-9:-]+[^>]*\bwire:snapshot=\"([^\"]+)\"[^>]*>",
     re.DOTALL,
 )
-_WIRE_INIT_RE = re.compile(r'wire:init="([^"]+)"')
 _LAZY_LOAD_ARG_RE = re.compile(r"__lazyLoad\('([^']+)'\)")
 
 _DEFAULT_HEADERS = {
@@ -240,7 +239,6 @@ class _LivewirePage:
     csrf_token: str
     update_uri: str
     components: dict[str, tuple[str, str | None]]  # name -> (snapshot_str, lazy_param)
-    component_tags: dict[str, str] = field(default_factory=dict)  # name -> tag without wire:snapshot
 
 
 def extract_livewire_page(page_html: str) -> _LivewirePage:
@@ -251,7 +249,6 @@ def extract_livewire_page(page_html: str) -> _LivewirePage:
         raise BringmeConnectionError("Could not find Livewire metadata on Bringme page")
 
     components: dict[str, tuple[str, str | None]] = {}
-    component_tags: dict[str, str] = {}
     for match in _SNAPSHOT_TAG_RE.finditer(page_html):
         tag_html = match.group(0)
         snap_str = html.unescape(match.group(1))
@@ -264,22 +261,17 @@ def extract_livewire_page(page_html: str) -> _LivewirePage:
             continue
 
         lazy_param: str | None = None
-        init_match = _WIRE_INIT_RE.search(tag_html)
-        if init_match:
-            init_val = html.unescape(init_match.group(1))
-            lazy_match = _LAZY_LOAD_ARG_RE.search(init_val)
-            if lazy_match:
-                lazy_param = lazy_match.group(1)
+        tag_without_snap = re.sub(r'\s*wire:snapshot="[^"]*"', "", tag_html)
+        lazy_match = _LAZY_LOAD_ARG_RE.search(html.unescape(tag_without_snap))
+        if lazy_match:
+            lazy_param = lazy_match.group(1)
 
         components[comp_name] = (snap_str, lazy_param)
-        tag_without_snap = re.sub(r'\s*wire:snapshot="[^"]*"', "", tag_html)
-        component_tags[comp_name] = tag_without_snap[:300]
 
     return _LivewirePage(
         csrf_token=csrf_match.group(1),
         update_uri=upd_match.group(1),
         components=components,
-        component_tags=component_tags,
     )
 
 
@@ -534,19 +526,6 @@ class BringmeClient:
                         "Deliveries component not found on Bringme page"
                     )
                 deliv_snap, lazy_param = page.components[LW_COMPONENT_DELIVERIES]
-                if _LOGGER.isEnabledFor(logging.DEBUG):
-                    try:
-                        deliv_obj = json.loads(deliv_snap)
-                        _LOGGER.debug(
-                            "Bringme deliveries bootstrap: components=%s, has_lazy=%s, tag=%r, memo=%s, data_keys=%s",
-                            list(page.components.keys()),
-                            bool(lazy_param),
-                            page.component_tags.get(LW_COMPONENT_DELIVERIES),
-                            deliv_obj.get("memo"),
-                            list((deliv_obj.get("data") or {}).keys()),
-                        )
-                    except Exception:  # noqa: BLE001
-                        pass
                 calls = (
                     [{"method": "__lazyLoad", "params": [lazy_param], "metadata": {}}]
                     if lazy_param
