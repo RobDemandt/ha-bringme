@@ -32,20 +32,24 @@ async def async_get_config_entry_diagnostics(
     entry: BringmeConfigEntry,
 ) -> dict[str, Any]:
     """Return redacted diagnostics for a Bringme config entry."""
-    coordinator = entry.runtime_data
-    data = coordinator.data
+    coordinator = getattr(entry, "runtime_data", None)
+    data = coordinator.data if coordinator is not None else None
     return {
         "entry_data": async_redact_data(dict(entry.data), TO_REDACT),
         "entry_options": dict(entry.options),
-        "coordinator": {
-            "last_update_success": coordinator.last_update_success,
-            "waiting_count": len(data.waiting_parcels) if data else 0,
-            "outgoing_count": len(data.outgoing_parcels) if data else 0,
-            "inactive_count": len(data.inactive) if data else 0,
-            "has_qr_code": coordinator.client.has_qr_code,
-            "active_parcels": [
-                async_redact_data(d.as_dict(), TO_REDACT)
-                for d in (data.active if data else [])
-            ],
-        },
+        "coordinator": (
+            {
+                "last_update_success": coordinator.last_update_success,
+                "waiting_count": len(data.waiting_parcels) if data else 0,
+                "outgoing_count": len(data.outgoing_parcels) if data else 0,
+                "inactive_count": len(data.inactive) if data else 0,
+                "has_qr_code": coordinator.client.has_qr_code,
+                "active_parcels": [
+                    async_redact_data(d.as_dict(), TO_REDACT)
+                    for d in (data.active if data else [])
+                ],
+            }
+            if coordinator is not None
+            else None
+        ),
     }

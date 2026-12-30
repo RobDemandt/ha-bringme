@@ -99,19 +99,23 @@ class BringmeConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected error verifying Bringme login code")
                 errors["base"] = "unknown"
             else:
-                # Best-effort initial fetch to discover the Bringme Box name
+                # Best-effort initial fetch to discover the Bringme Box name and
+                # ensure any cookies rotated during the fetch are persisted.
                 box_name: str | None = None
                 try:
                     data = await client.async_fetch_data()
                     box_name = data.box_name
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.warning(
+                        "Bringme login succeeded but initial data fetch failed: %s", err
+                    )
 
+                fresh_cookies = client.export_cookies() or cookies
                 unique_id = f"{org_id}:{self._email}"
                 entry_data: dict[str, Any] = {
                     CONF_EMAIL: self._email,
                     CONF_ORGANISATION_ID: org_id,
-                    CONF_COOKIES: cookies,
+                    CONF_COOKIES: fresh_cookies,
                 }
                 if box_name:
                     entry_data[CONF_BOX_NAME] = box_name

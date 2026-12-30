@@ -58,6 +58,10 @@ class BringmeAuthError(BringmeError):
     """Authentication or session expired error."""
 
 
+class BringmeCsrfError(BringmeAuthError):
+    """HTTP 419 CSRF or Livewire snapshot expired error."""
+
+
 class BringmeConnectionError(BringmeError):
     """Network or unexpected server error."""
 
@@ -312,6 +316,7 @@ class BringmeClient:
         for name, value in cookies.items():
             seeded[name] = value
             seeded[name]["domain"] = COOKIE_DOMAIN
+            seeded[name]["path"] = "/"
         self._session.cookie_jar.update_cookies(seeded, response_url=aiohttp.client.URL(BASE_URL))
 
     def export_cookies(self) -> dict[str, str]:
@@ -343,7 +348,7 @@ class BringmeClient:
             **_DEFAULT_HEADERS,
             "Accept": "application/json, text/plain, */*",
             "Content-Type": "application/json",
-            "X-Livewire": "",
+            "X-Livewire": "1",
             "Origin": BASE_URL,
             "Referer": f"{BASE_URL}/{self.organisation_id}" if self.organisation_id else LOGIN_URL,
         }
@@ -359,7 +364,13 @@ class BringmeClient:
                 if resp.status == 419:
                     # CSRF / Livewire snapshot expired
                     self._deliveries_snapshot = None
-                    raise BringmeAuthError("Bringme session/CSRF token expired (HTTP 419)")
+                    body_snippet = (await resp.text())[:300]
+                    _LOGGER.warning(
+                        "Bringme Livewire update returned HTTP 419 (url=%s, body=%r)",
+                        self._update_uri,
+                        body_snippet,
+                    )
+                    raise BringmeCsrfError("Bringme session/CSRF token expired (HTTP 419)")
                 if resp.status >= 400:
                     raise BringmeConnectionError(f"Bringme HTTP {resp.status}")
                 data = await resp.json()
@@ -511,22 +522,35 @@ class BringmeClient:
 
         # Full bootstrap path: load organisation page and lazy-load bringme.deliveries
         if res_comp is None:
-            page = await self._async_bootstrap_page()
-            if LW_COMPONENT_DELIVERIES not in page.components:
-                raise BringmeConnectionError(
-                    "Deliveries component not found on Bringme page"
+            for attempt in range(2):
+                page = await self._async_bootstrap_page()
+                if LW_COMPONENT_DELIVERIES not in page.components:
+                    raise BringmeConnectionError(
+                        "Deliveries component not found on Bringme page"
+                    )
+                deliv_snap, lazy_param = page.components[LW_COMPONENT_DELIVERIES]
+                calls = (
+                    [{"method": "__lazyLoad", "params": [lazy_param], "metadata": {}}]
+                    if lazy_param
+                    else [{"method": "refreshDeliveries", "params": [], "metadata": {}}]
                 )
-            deliv_snap, lazy_param = page.components[LW_COMPONENT_DELIVERIES]
-            if lazy_param:
-                res_comp = await self._lw_update(
-                    snapshot=deliv_snap,
-                    calls=[{"method": "__lazyLoad", "params": [lazy_param], "metadata": {}}],
-                )
-            else:
-                res_comp = await self._lw_update(
-                    snapshot=deliv_snap,
-                    calls=[{"method": "refreshDeliveries", "params": [], "metadata": {}}],
-                )
+                try:
+                    res_comp = await self._lw_update(
+                        snapshot=deliv_snap,
+                        calls=calls,
+                    )
+                    break
+                except BringmeCsrfError as err:
+                    if attempt == 0:
+                        _LOGGER.debug(
+                            "Bringme returned HTTP 419 right after page bootstrap; retrying once"
+                        )
+                        continue
+                    raise BringmeConnectionError(
+                        f"Bringme rejected Livewire update after fresh bootstrap: {err}"
+                    ) from err
+
+        assert res_comp is not None
 
         new_snap_str = res_comp.get("snapshot")
         if not new_snap_str:
@@ -558,12 +582,24 @@ class BringmeClient:
         ):
             return self._short_qr_code, self._qr_code_png
 
-        page = await self._async_bootstrap_page()
-        if LW_COMPONENT_QR_CODE not in page.components:
-            raise BringmeConnectionError(
-                "QR code component not found on Bringme page"
-            )
-        await self._async_fetch_qr_code(page.components[LW_COMPONENT_QR_CODE][0])
+        for attempt in range(2):
+            page = await self._async_bootstrap_page()
+            if LW_COMPONENT_QR_CODE not in page.components:
+                raise BringmeConnectionError(
+                    "QR code component not found on Bringme page"
+                )
+            try:
+                await self._async_fetch_qr_code(page.components[LW_COMPONENT_QR_CODE][0])
+                break
+            except BringmeCsrfError as err:
+                if attempt == 0:
+                    _LOGGER.debug(
+                        "Bringme returned HTTP 419 fetching QR code after bootstrap; retrying once"
+                    )
+                    continue
+                raise BringmeConnectionError(
+                    f"Bringme rejected QR Livewire update after fresh bootstrap: {err}"
+                ) from err
         return self._short_qr_code, self._qr_code_png
 
     async def _async_fetch_qr_code(self, qr_snapshot: str) -> None:

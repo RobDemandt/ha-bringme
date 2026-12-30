@@ -13,6 +13,7 @@ import types
 from unittest.mock import AsyncMock
 
 import aiohttp
+import pytest
 from yarl import URL
 
 
@@ -275,4 +276,70 @@ def test_diagnostics_redacts_personal_fields() -> None:
         "short_qr_code",
     }
     assert expected.issubset(to_redact)
+
+
+async def test_fetch_data_retries_once_on_post_bootstrap_419() -> None:
+    """Verify a transient HTTP 419 right after bootstrap retries and succeeds."""
+    async with aiohttp.ClientSession() as session:
+        client = api.BringmeClient(session, organisation_id="00000000-0000-0000-0000-000000000001")
+        page = api._LivewirePage(
+            csrf_token="csrf",
+            update_uri="https://app.bringme.com/livewire/update",
+            components={"bringme.deliveries": ('{"data":{}}', "lazy-token")},
+        )
+        client._async_bootstrap_page = AsyncMock(return_value=page)
+        client._lw_update = AsyncMock(
+            side_effect=[
+                api.BringmeCsrfError("Bringme session/CSRF token expired (HTTP 419)"),
+                {"snapshot": json.dumps({"data": {"active": {"items": []}, "inactive": {"items": []}}})},
+            ]
+        )
+
+        data = await client.async_fetch_data()
+        assert data.organisation_id == "00000000-0000-0000-0000-000000000001"
+        assert client._async_bootstrap_page.await_count == 2
+        assert client._lw_update.await_count == 2
+
+
+async def test_fetch_data_persistent_post_bootstrap_419_raises_connection_error() -> None:
+    """Verify repeated HTTP 419 after authenticated bootstrap raises BringmeConnectionError, not BringmeAuthError."""
+    async with aiohttp.ClientSession() as session:
+        client = api.BringmeClient(session, organisation_id="00000000-0000-0000-0000-000000000001")
+        page = api._LivewirePage(
+            csrf_token="csrf",
+            update_uri="https://app.bringme.com/livewire/update",
+            components={"bringme.deliveries": ('{"data":{}}', "lazy-token")},
+        )
+        client._async_bootstrap_page = AsyncMock(return_value=page)
+        client._lw_update = AsyncMock(
+            side_effect=api.BringmeCsrfError("Bringme session/CSRF token expired (HTTP 419)")
+        )
+
+        with pytest.raises(api.BringmeConnectionError):
+            await client.async_fetch_data()
+
+        assert client._async_bootstrap_page.await_count == 2
+        assert client._lw_update.await_count == 2
+
+
+async def test_fetch_data_401_still_raises_auth_error() -> None:
+    """Verify a real HTTP 401/403 still raises BringmeAuthError to trigger reauth."""
+    async with aiohttp.ClientSession() as session:
+        client = api.BringmeClient(session, organisation_id="00000000-0000-0000-0000-000000000001")
+        page = api._LivewirePage(
+            csrf_token="csrf",
+            update_uri="https://app.bringme.com/livewire/update",
+            components={"bringme.deliveries": ('{"data":{}}', "lazy-token")},
+        )
+        client._async_bootstrap_page = AsyncMock(return_value=page)
+        client._lw_update = AsyncMock(
+            side_effect=api.BringmeAuthError("Bringme rejected request (HTTP 401)")
+        )
+
+        with pytest.raises(api.BringmeAuthError):
+            await client.async_fetch_data()
+
+        assert client._async_bootstrap_page.await_count == 1
+        assert client._lw_update.await_count == 1
+
 
