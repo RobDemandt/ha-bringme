@@ -361,3 +361,135 @@ async def test_fetch_data_401_still_raises_auth_error() -> None:
         assert client._lw_update.await_count == 1
 
 
+async def test_get_pickup_qr_lazy_load_populates_directly() -> None:
+    """Verify lazy-loaded QR component uses __lazyLoad and returns immediately when populated."""
+    png_bytes = b"\x89PNG\r\n\x1a\nlazy-direct"
+
+    async with aiohttp.ClientSession() as session:
+        client = api.BringmeClient(session, organisation_id="00000000-0000-0000-0000-000000000001")
+        page = api._LivewirePage(
+            csrf_token="csrf",
+            update_uri="https://app.bringme.com/livewire/update",
+            components={
+                "bringme.bringme-qr-code-component": (
+                    '{"data":{},"memo":{"name":"bringme.bringme-qr-code-component","lazyLoaded":false}}',
+                    "lazy-qr-token",
+                )
+            },
+        )
+        client._async_bootstrap_page = AsyncMock(return_value=page)
+        client._lw_update = AsyncMock(
+            return_value={
+                "snapshot": json.dumps(
+                    {
+                        "data": {
+                            "shortQrCode": "555666",
+                            "imageQrCode": "data:image/png;base64,"
+                            + base64.b64encode(png_bytes).decode("ascii"),
+                        }
+                    }
+                )
+            }
+        )
+
+        code, png = await client.async_get_pickup_qr()
+        assert code == "555666"
+        assert png == png_bytes
+        assert client._lw_update.await_count == 1
+        call_kwargs = client._lw_update.await_args.kwargs
+        assert call_kwargs["calls"] == [
+            {"method": "__lazyLoad", "params": ["lazy-qr-token"], "metadata": {}}
+        ]
+
+
+async def test_get_pickup_qr_lazy_load_then_load_qr_code() -> None:
+    """Verify lazy-loaded QR component falls through to loadQrCode when __lazyLoad only hydrates."""
+    png_bytes = b"\x89PNG\r\n\x1a\nlazy-two-step"
+    hydrated_snap = json.dumps(
+        {
+            "data": {"shortQrCode": None, "imageQrCode": None},
+            "memo": {"name": "bringme.bringme-qr-code-component"},
+        }
+    )
+
+    async with aiohttp.ClientSession() as session:
+        client = api.BringmeClient(session, organisation_id="00000000-0000-0000-0000-000000000001")
+        page = api._LivewirePage(
+            csrf_token="csrf",
+            update_uri="https://app.bringme.com/livewire/update",
+            components={
+                "bringme.bringme-qr-code-component": (
+                    '{"data":{},"memo":{"name":"bringme.bringme-qr-code-component","lazyLoaded":false}}',
+                    "lazy-qr-token",
+                )
+            },
+        )
+        client._async_bootstrap_page = AsyncMock(return_value=page)
+        client._lw_update = AsyncMock(
+            side_effect=[
+                {"snapshot": hydrated_snap},
+                {
+                    "snapshot": json.dumps(
+                        {
+                            "data": {
+                                "shortQrCode": "777888",
+                                "imageQrCode": "data:image/png;base64,"
+                                + base64.b64encode(png_bytes).decode("ascii"),
+                            }
+                        }
+                    )
+                },
+            ]
+        )
+
+        code, png = await client.async_get_pickup_qr()
+        assert code == "777888"
+        assert png == png_bytes
+        assert client._lw_update.await_count == 2
+        first_call = client._lw_update.await_args_list[0].kwargs
+        second_call = client._lw_update.await_args_list[1].kwargs
+        assert first_call["calls"] == [
+            {"method": "__lazyLoad", "params": ["lazy-qr-token"], "metadata": {}}
+        ]
+        assert second_call["snapshot"] == hydrated_snap
+        assert second_call["calls"] == [{"method": "loadQrCode", "params": [], "metadata": {}}]
+
+
+async def test_get_pickup_qr_retries_once_on_419_without_clearing_deliveries_snapshot() -> None:
+    """Verify QR HTTP 419 retries once and preserves cached deliveries snapshot."""
+    png_bytes = b"\x89PNG\r\n\x1a\nretry-ok"
+
+    async with aiohttp.ClientSession() as session:
+        client = api.BringmeClient(session, organisation_id="00000000-0000-0000-0000-000000000001")
+        client._deliveries_snapshot = '{"cached":"deliveries"}'
+        page = api._LivewirePage(
+            csrf_token="csrf",
+            update_uri="https://app.bringme.com/livewire/update",
+            components={"bringme.bringme-qr-code-component": ('{"data":{}}', "lazy-qr-token")},
+        )
+        client._async_bootstrap_page = AsyncMock(return_value=page)
+        client._lw_update = AsyncMock(
+            side_effect=[
+                api.BringmeCsrfError("Bringme session/CSRF token expired (HTTP 419)"),
+                {
+                    "snapshot": json.dumps(
+                        {
+                            "data": {
+                                "shortQrCode": "999000",
+                                "imageQrCode": "data:image/png;base64,"
+                                + base64.b64encode(png_bytes).decode("ascii"),
+                            }
+                        }
+                    )
+                },
+            ]
+        )
+
+        code, png = await client.async_get_pickup_qr()
+        assert code == "999000"
+        assert png == png_bytes
+        assert client._async_bootstrap_page.await_count == 2
+        assert client._deliveries_snapshot == '{"cached":"deliveries"}'
+
+
+

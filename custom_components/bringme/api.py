@@ -37,7 +37,7 @@ _SNAPSHOT_TAG_RE = re.compile(
     r"<[a-zA-Z0-9:-]+[^>]*\bwire:snapshot=\"([^\"]+)\"[^>]*>",
     re.DOTALL,
 )
-_LAZY_LOAD_ARG_RE = re.compile(r"__lazyLoad\('([^']+)'\)")
+_LAZY_LOAD_ARG_RE = re.compile(r"""__lazyLoad\(['"]([^'"]+)['"]\)""")
 
 _DEFAULT_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -239,6 +239,7 @@ class _LivewirePage:
     csrf_token: str
     update_uri: str
     components: dict[str, tuple[str, str | None]]  # name -> (snapshot_str, lazy_param)
+    component_tags: dict[str, str] = field(default_factory=dict)  # name -> tag without snapshot
 
 
 def extract_livewire_page(page_html: str) -> _LivewirePage:
@@ -249,6 +250,7 @@ def extract_livewire_page(page_html: str) -> _LivewirePage:
         raise BringmeConnectionError("Could not find Livewire metadata on Bringme page")
 
     components: dict[str, tuple[str, str | None]] = {}
+    component_tags: dict[str, str] = {}
     for match in _SNAPSHOT_TAG_RE.finditer(page_html):
         tag_html = match.group(0)
         snap_str = html.unescape(match.group(1))
@@ -267,11 +269,13 @@ def extract_livewire_page(page_html: str) -> _LivewirePage:
             lazy_param = lazy_match.group(1)
 
         components[comp_name] = (snap_str, lazy_param)
+        component_tags[comp_name] = tag_without_snap[:300]
 
     return _LivewirePage(
         csrf_token=csrf_match.group(1),
         update_uri=upd_match.group(1),
         components=components,
+        component_tags=component_tags,
     )
 
 
@@ -360,7 +364,6 @@ class BringmeClient:
                     raise BringmeAuthError(f"Bringme rejected request (HTTP {resp.status})")
                 if resp.status == 419:
                     # CSRF / Livewire snapshot expired
-                    self._deliveries_snapshot = None
                     body_snippet = (await resp.text())[:300]
                     _LOGGER.warning(
                         "Bringme Livewire update returned HTTP 419 (url=%s, body=%r)",
@@ -570,6 +573,27 @@ class BringmeClient:
             last_updated=datetime.now(timezone.utc),
         )
 
+    def _extract_qr_from_snapshot(self, snapshot_str: str) -> bool:
+        """Extract shortQrCode and imageQrCode from a QR component snapshot."""
+        try:
+            qr_data = unwrap_livewire(json.loads(snapshot_str).get("data") or {})
+        except json.JSONDecodeError:
+            return False
+        if not isinstance(qr_data, dict):
+            return False
+
+        found = False
+        img_data_uri = qr_data.get("imageQrCode") or ""
+        if isinstance(img_data_uri, str) and img_data_uri.startswith("data:image/png;base64,"):
+            b64_part = img_data_uri.split(",", 1)[1]
+            self._qr_code_png = base64.b64decode(b64_part)
+            found = True
+        short_code = qr_data.get("shortQrCode")
+        if short_code:
+            self._short_qr_code = str(short_code)
+            found = True
+        return found
+
     async def async_get_pickup_qr(
         self, force_refresh: bool = False
     ) -> tuple[str | None, bytes | None]:
@@ -585,8 +609,22 @@ class BringmeClient:
                 raise BringmeConnectionError(
                     "QR code component not found on Bringme page"
                 )
+            qr_snap, lazy_param = page.components[LW_COMPONENT_QR_CODE]
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                try:
+                    qr_obj = json.loads(qr_snap)
+                    memo = qr_obj.get("memo") or {}
+                    _LOGGER.debug(
+                        "Bringme QR bootstrap: has_lazy=%s, tag=%r, lazyLoaded=%s, data_keys=%s",
+                        bool(lazy_param),
+                        page.component_tags.get(LW_COMPONENT_QR_CODE),
+                        memo.get("lazyLoaded"),
+                        list((qr_obj.get("data") or {}).keys()),
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
             try:
-                await self._async_fetch_qr_code(page.components[LW_COMPONENT_QR_CODE][0])
+                await self._async_fetch_qr_code(qr_snap, lazy_param=lazy_param)
                 break
             except BringmeCsrfError as err:
                 if attempt == 0:
@@ -599,17 +637,35 @@ class BringmeClient:
                 ) from err
         return self._short_qr_code, self._qr_code_png
 
-    async def _async_fetch_qr_code(self, qr_snapshot: str) -> None:
+    async def _async_fetch_qr_code(
+        self, qr_snapshot: str, lazy_param: str | None = None
+    ) -> None:
         """Load the user's personal Bringme Box pickup QR code."""
+        if self._extract_qr_from_snapshot(qr_snapshot):
+            return
+
+        if lazy_param:
+            qr_comp = await self._lw_update(
+                snapshot=qr_snapshot,
+                calls=[{"method": "__lazyLoad", "params": [lazy_param], "metadata": {}}],
+            )
+            hydrated_snap = qr_comp.get("snapshot") or ""
+            if hydrated_snap:
+                if self._extract_qr_from_snapshot(hydrated_snap):
+                    return
+                if _LOGGER.isEnabledFor(logging.DEBUG):
+                    try:
+                        hydrated_obj = json.loads(hydrated_snap)
+                        _LOGGER.debug(
+                            "Bringme QR after __lazyLoad: data_keys=%s",
+                            list((hydrated_obj.get("data") or {}).keys()),
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+                qr_snapshot = hydrated_snap
+
         qr_comp = await self._lw_update(
             snapshot=qr_snapshot,
             calls=[{"method": "loadQrCode", "params": [], "metadata": {}}],
         )
-        qr_data = json.loads(qr_comp.get("snapshot", "{}")).get("data") or {}
-        img_data_uri: str = qr_data.get("imageQrCode") or ""
-        if img_data_uri.startswith("data:image/png;base64,"):
-            b64_part = img_data_uri.split(",", 1)[1]
-            self._qr_code_png = base64.b64decode(b64_part)
-        short_code = qr_data.get("shortQrCode")
-        if short_code:
-            self._short_qr_code = str(short_code)
+        self._extract_qr_from_snapshot(qr_comp.get("snapshot") or "{}")
